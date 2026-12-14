@@ -183,6 +183,30 @@ def test_softmax_batch_invariant_precision(dtype, shape, dim):
 @pytest.mark.skipif(
     get_ascend_device_type() not in (AscendDeviceType.A2, AscendDeviceType.A3), reason="Requires Ascend A2/A3"
 )
+@pytest.mark.parametrize(
+    ("vocab", "dtype", "expected_dtype"),
+    [
+        pytest.param(65536, None, torch.float16, id="implicit-half"),
+        pytest.param(131072, False, torch.float16, id="half-to-float-disabled"),
+        pytest.param(131072, True, torch.float32, id="half-to-float-enabled"),
+        pytest.param(65536, torch.float16, torch.float16, id="explicit-half"),
+    ],
+)
+def test_softmax_batch_invariant_large_equal_logits(vocab, dtype, expected_dtype):
+    """A stable maximum does not prevent the sum of FP16 ones from overflowing."""
+    logits = torch.zeros((2, vocab), dtype=torch.float16, device=DEVICE)
+    actual = softmax_batch_invariant(logits, dim=-1, dtype=dtype).cpu()
+    expected = torch.softmax(logits.cpu().float(), dim=-1).to(expected_dtype)
+
+    # At these power-of-two widths every probability is representable exactly.
+    # The generic absolute tolerance would incorrectly allow an all-zero row.
+    torch.testing.assert_close(actual, expected, atol=0, rtol=0)
+    torch.testing.assert_close(actual.float().sum(dim=-1), torch.ones(2), atol=0, rtol=0)
+
+
+@pytest.mark.skipif(
+    get_ascend_device_type() not in (AscendDeviceType.A2, AscendDeviceType.A3), reason="Requires Ascend A2/A3"
+)
 @pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16, torch.float32])
 def test_softmax_batch_invariant_numerical_stability(dtype):
     """Large logits must remain finite after max subtraction."""

@@ -34,5 +34,11 @@ def softmax_batch_invariant(input_, dim, dtype=None):
     input_max = torch.amax(input_, dim=dim, keepdim=True)
     input_ = input_ - input_max
     exp_x = torch.exp(input_)
+    if exp_x.dtype == torch.float16:
+        # A flat vocabulary can sum to more than FP16's largest finite
+        # value even after max subtraction. Cast before sum, not via its
+        # dtype argument, to keep the batch-invariant NPU reduction path.
+        sum_exp_x = torch.sum(exp_x.float(), dim=dim, keepdim=True)
+        return (exp_x / sum_exp_x).to(exp_x.dtype)
     sum_exp_x = torch.sum(exp_x, dim=dim, keepdim=True)
     return exp_x / sum_exp_x
